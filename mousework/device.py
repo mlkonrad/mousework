@@ -81,7 +81,7 @@ def find_nodes(model=models.DEFAULT):
 
 def find_receiver():
     """(model, nodes) for the first supported receiver plugged in, or (None, {})."""
-    for model in models.MODELS:
+    for model in models.STEELSERIES_MODELS:
         nodes = find_nodes(model)
         if p.COMMAND_USAGE in nodes:
             return model, nodes
@@ -95,7 +95,7 @@ BUS_BLUETOOTH = 0x0005
 def bluetooth_model():
     """The model connected over Bluetooth (no settings channel, spec 7.5), or None."""
     wanted = {f"HID_ID={BUS_BLUETOOTH:04X}:{BLUETOOTH_VENDOR_ID:08X}:{m.product_id:08X}": m
-              for m in models.MODELS}
+              for m in models.STEELSERIES_MODELS}
     for uevent in glob.glob("/sys/bus/hid/devices/*/uevent"):
         try:
             with open(uevent) as f:
@@ -113,7 +113,7 @@ def bluetooth_present():
 
 
 def bootloader_present():
-    wanted = [f"HID_ID=0003:{p.VENDOR_ID:08X}:{m.bootloader_id:08X}" for m in models.MODELS]
+    wanted = [f"HID_ID=0003:{p.VENDOR_ID:08X}:{m.bootloader_id:08X}" for m in models.STEELSERIES_MODELS]
     for uevent in glob.glob("/sys/class/hidraw/hidraw*/device/uevent"):
         try:
             with open(uevent) as f:
@@ -123,6 +123,40 @@ def bootloader_present():
         if any(key in text for key in wanted):
             return True
     return False
+
+
+def connected_model():
+    """The model of the mouse plugged in or connected, from sysfs alone, or None."""
+    from . import logitech
+    model, _ = find_receiver()
+    if model is None:
+        found = logitech.find()
+        model = found[0] if found else bluetooth_model()
+    return model
+
+
+def open_mouse():
+    """Open whichever supported mouse is there.
+
+    A SteelSeries receiver gives a Mouse. Without one, a Logitech mouse gives
+    a logitech.LogitechMouse, which has the same methods.
+    """
+    if find_receiver()[0] is None:
+        from . import logitech
+        found = logitech.find()
+        if found is not None:
+            return logitech.LogitechMouse(*found)
+    return Mouse()
+
+
+def listen(callback):
+    """Start an event listener for whichever supported mouse is there (see open_mouse)."""
+    if find_receiver()[0] is None:
+        from . import logitech
+        found = logitech.find()
+        if found is not None:
+            return logitech.EventListener(callback, mouse_info=found).start()
+    return EventListener(callback).start()
 
 
 class Mouse:
@@ -332,6 +366,10 @@ class Mouse:
 
     def save_to_flash(self):
         self._mouse_send(p.command(p.OP_SAVE_FLASH))
+
+    def batch(self):
+        """Each write goes out at once here; logitech.LogitechMouse batches."""
+        return contextlib.nullcontext()
 
 
 class EventListener:

@@ -69,7 +69,7 @@ class SwitchTests(unittest.TestCase):
         s.save()
         self.mouse = FakeMouse()
         for patcher in (mock.patch.object(Store.__init__, "__defaults__", (self.path,)),
-                        mock.patch.object(cli.device, "Mouse", lambda: self.mouse),
+                        mock.patch.object(cli.device, "open_mouse", lambda: self.mouse),
                         mock.patch.object(profiles.time, "sleep"),
                         mock.patch("builtins.print")):
             patcher.start()

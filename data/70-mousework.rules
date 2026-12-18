@@ -14,3 +14,13 @@ SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ATTRS{idVendor}=
 # /dev/uinput, so mousework-filter can create its virtual mouse. Many systems
 # already allow this (for example via Steam's device rules).
 KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"
+
+# Logitech G305 (wireless id 4074) behind any Logitech receiver: the mouse's
+# own hidraw node, which carries its HID++ settings channel, and its evdev
+# node for mousework-filter. hid-logitech-dj names the mouse's HID device
+# 0003:046D:4074.*, so match on that rather than on the receiver's USB id.
+KERNEL=="hidraw*", KERNELS=="0003:046D:4074.*", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", KERNELS=="0003:046D:4074.*", TAG+="uaccess"
+# The LIGHTSPEED receivers (c539, c53f): only read for their firmware version.
+KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c539", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c53f", TAG+="uaccess"

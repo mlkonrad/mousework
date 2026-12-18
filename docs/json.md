@@ -161,21 +161,21 @@ over several lines.)
 | Field | Type | Meaning |
 |---|---|---|
 | `version` | integer | Format version, currently `1`. See [Compatibility](#compatibility). |
-| `device` | string | `"SteelSeries Rival 3 Wireless"` or `"SteelSeries Rival 3 Wireless Gen 2"`. Meant for display. `"SteelSeries Rival 3 Wireless"` also when no mouse is found. |
+| `device` | string | `"SteelSeries Rival 3 Wireless"`, `"SteelSeries Rival 3 Wireless Gen 2"` or `"Logitech G305"`. Meant for display. `"SteelSeries Rival 3 Wireless"` also when no mouse is found. |
 | `connection` | string | How the mouse is reachable right now. One of the [connection states](#connection-states). This is the field to look at first. |
 | `error` | string or null | A human-readable explanation when something went wrong, for example `"no permission to open /dev/hidraw2; install the udev rule"`. Show it in a tooltip or log it, but don't parse it: the wording can change in any release. |
 | `battery` | object or null | The battery, or `null` when the level isn't known. |
 | `battery.level` | integer, 0–100 | Charge in percent. |
 | `battery.state` | string | `discharging`, `charging` or `charged`. The Rival 3 Wireless runs on replaceable batteries, so in practice it reports `discharging`. The other two values exist in the mouse's protocol and are listed so your code handles them. |
 | `firmware` | object | Firmware versions. The object is always present; its fields can be `null`. |
-| `firmware.mouse` | string or null | Mouse firmware, for example `"1.04"`. Only known while the mouse is reachable. |
-| `firmware.receiver` | string or null | Receiver firmware, for example `"1.02"`. Known whenever the receiver answers, also while the mouse sleeps. |
+| `firmware.mouse` | string or null | Mouse firmware, for example `"1.04"` (Logitech: `"RQM 78.00.B0004"`). Only known while the mouse is reachable. |
+| `firmware.receiver` | string or null | Receiver firmware, for example `"1.02"` (Logitech: `"55.02.B0009"`, or `"unknown"` without access to the receiver). Known whenever the receiver answers, also while the mouse sleeps. |
 | `cpi` | object or null | Sensitivity settings (CPI is often called DPI). |
-| `cpi.presets` | array of integers | 1 to 5 presets in ascending order, each 100–18000. The CPI button on the mouse cycles through them. |
+| `cpi.presets` | array of integers | 1 to 5 presets in ascending order, each 100–18000 (Logitech G305: 200–12000). The CPI button on the mouse cycles through them. |
 | `cpi.active` | integer | The CPI value in use, one of `cpi.presets`. |
 | `cpi.active_index` | integer, 1–5 | Position of the active preset in `cpi.presets`, **counting from 1** (so `cpi.presets[cpi.active_index - 1]` equals `cpi.active`). |
 | `polling_hz` | integer or null | Polling rate: `125`, `250`, `500` or `1000`. Always `125` while `power.high_efficiency` is on. |
-| `power` | object or null | Power-saving settings. |
+| `power` | object or null | Power-saving settings. Always `null` for the Logitech G305, which has none. |
 | `power.high_efficiency` | boolean | High efficiency mode, for longer battery life. The polling rate is fixed at 125 Hz while it's on. |
 | `power.smart_illumination` | boolean | Smart illumination, the power-saving option for the wheel lighting. Always `false` on the Rival 3 Wireless Gen 2, which has no lighting. |
 | `power.sleep_minutes` | integer, 1–20 | Minutes without use before the mouse goes to sleep. |
@@ -189,7 +189,8 @@ over several lines.)
 Rules that hold for every state:
 
 - `battery`, `cpi`, `polling_hz` and `power` are only filled in when
-  `connection` is `receiver`. In every other state they are `null`.
+  `connection` is `receiver`. In every other state they are `null`. `power`
+  is also `null` for a mouse without power settings (the Logitech G305).
 - `profile` and `syncing` don't depend on the connection.
 - Even with `connection` set to `receiver`, `battery` is `null` if the mouse
   didn't report a level, and `polling_hz` is `null` if it reported a rate

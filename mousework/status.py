@@ -52,7 +52,7 @@ def _skeleton(profile, syncing, name=DEVICE_NAME):
     }
 
 
-def collect(mouse_factory=device.Mouse, bluetooth_present=device.bluetooth_present,
+def collect(mouse_factory=device.open_mouse, bluetooth_present=device.bluetooth_present,
             store_factory=Store, syncing=sync.current, bluetooth_model=device.bluetooth_model):
     """Return the status dict. Never raises for device states."""
     store = _store(store_factory)
@@ -113,6 +113,9 @@ def _read(mouse, status, bluetooth_present, host_hem=False):
         table = mouse.cpi_table()
         status["cpi"] = {"presets": table.presets, "active": table.active_cpi,
                          "active_index": table.active}
+        if not models.of(mouse).power_settings:  # "power" stays null
+            status["polling_hz"] = mouse.polling_hz()
+            return
         power = mouse.power()
         status["power"] = {"high_efficiency": power.high_efficiency or host_hem,
                            "smart_illumination": power.smart_illumination,

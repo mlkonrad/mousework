@@ -7,7 +7,7 @@ import time
 
 from . import device, sync
 from . import protocol as p
-from .profiles import (Store, import_from_device, polling_target,
+from .profiles import (Store, cpi_table, import_from_device, polling_target,
                        set_polling_if_needed, set_power_if_needed, switch)
 
 
@@ -31,7 +31,7 @@ def cmd_status(args):
     if args.follow or args.wait:
         print("mousework: --follow and --wait need --json", file=sys.stderr)
         sys.exit(2)
-    with device.Mouse() as m:
+    with device.open_mouse() as m:
         model = m.model
         radio = m.radio_status()
         print(f"Model:             {model.name}"
@@ -42,14 +42,17 @@ def cmd_status(args):
             return
         bat = m.battery()
         table = m.cpi_table()
-        power = m.power()
-        hem = Store().current.high_efficiency if model.host_high_efficiency \
-            else power.high_efficiency
-        hz = 125 if power.high_efficiency else m.polling_hz()
         print(f"Mouse firmware:    {m.mouse_version()}")
         print(f"Battery:           {bat.level}%" if bat.known else "Battery: unknown")
         print("CPI presets:       " + "  ".join(
             f"[{c}]" if i + 1 == table.active else str(c) for i, c in enumerate(table.presets)))
+        if not model.power_settings:
+            print(f"Polling rate:      {m.polling_hz()} Hz")
+            return
+        power = m.power()
+        hem = Store().current.high_efficiency if model.host_high_efficiency \
+            else power.high_efficiency
+        hz = 125 if power.high_efficiency else m.polling_hz()
         print(f"Polling rate:      {hz} Hz")
         print(f"High efficiency:   {'on' if hem else 'off'}")
         if model.smart_illumination:
@@ -96,14 +99,14 @@ def _edit_profile(args, change, write):
     store = Store()
     profile = store.profiles[args.profile or store.active]
     if store.fresh:
-        with device.Mouse() as m:
+        with device.open_mouse() as m:
             import_from_device(profile, m)
     change(profile)
-    profile.validate()
+    profile.validate(device.connected_model())
     store.save()
     if args.no_apply or (args.profile and args.profile != store.active):
         return
-    with sync.syncing(args.profile or store.active), device.Mouse() as m:
+    with sync.syncing(args.profile or store.active), device.open_mouse() as m:
         write(m, profile)
         m.save_to_flash()
     if profile is store.current:
@@ -115,8 +118,7 @@ def cmd_cpi(args):
     def change(pr):
         pr.cpi_presets = args.presets
         pr.active_cpi = args.active or args.presets[0]
-    _edit_profile(args, change, lambda m, pr: m.set_cpi_table(
-        p.make_cpi_table(pr.cpi_presets, pr.active_cpi)))
+    _edit_profile(args, change, lambda m, pr: m.set_cpi_table(cpi_table(pr, m.model)))
 
 
 def cmd_polling(args):
@@ -141,6 +143,10 @@ def cmd_power(args):
             pr.sleep_minutes = args.sleep
 
     def write(m, pr):
+        if not m.model.power_settings:
+            print(f"note: the {m.model.name} has no power settings; saved in the profile "
+                  "only. For longer battery life, lower the polling rate to 125 Hz")
+            return
         if args.smart_illumination is not None and not m.model.smart_illumination:
             print(f"note: the {m.model.name} has no smart illumination; saved in the "
                   "profile only")
@@ -185,6 +191,9 @@ def cmd_bind(args):
             if name not in p.BUTTON_NAMES + p.WHEEL_NAMES:
                 raise SystemExit(f"unknown button {name!r}; one of "
                                  + ", ".join(p.BUTTON_NAMES + p.WHEEL_NAMES))
+            model = device.connected_model()
+            if name in p.WHEEL_NAMES and model and not model.wheel_buttons:
+                raise SystemExit(f"mousework: the {model.name}'s wheel can't be remapped")
             pr.buttons[name] = p.format_action(p.parse_action(action))
     _edit_profile(args, change, _write_buttons)
 
@@ -259,7 +268,11 @@ def cmd_battery_warnings(args):
 
 
 def cmd_pair(args):
-    with device.Mouse() as m:
+    model = device.connected_model()
+    if model and not model.pairing:
+        raise SystemExit(f"mousework: Mousework can't pair the {model.name}; "
+                         "use Solaar to pair Logitech receivers")
+    with device.open_mouse() as m:
         if m.radio_status() not in p.RADIO_UNLINKED:
             print("Mouse is already paired.")
             return
@@ -284,7 +297,7 @@ def cmd_events(args):
         print(f"{label}: {value}" + ("" if code in names else f"  raw={raw[:8].hex(' ')}"),
               flush=True)
 
-    device.EventListener(show).start()
+    device.listen(show)
     print("Listening for mouse events (Ctrl+C to stop)…")
     try:
         while True:
@@ -327,7 +340,7 @@ def main(argv=None):
     sp.set_defaults(func=cmd_status)
 
     sp = editing("cpi", help="set CPI presets")
-    sp.add_argument("presets", type=int, nargs="+", help="1-5 values, 100-18000")
+    sp.add_argument("presets", type=int, nargs="+", help="1-5 values: 100-18000 (Rival), 200-12000 in steps of 50 (G305)")
     sp.add_argument("--active", type=int, help="active preset value")
     sp.set_defaults(func=cmd_cpi)
 

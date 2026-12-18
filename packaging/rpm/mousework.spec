@@ -4,7 +4,7 @@
 Name:           mousework
 Version:        0.1.8
 Release:        1%{?dist}
-Summary:        Settings for SteelSeries Rival 3 Wireless mice
+Summary:        Settings for SteelSeries Rival 3 Wireless and Logitech G305 mice
 
 # The app icon is adapted from Adwaita's input-mouse icon (CC-BY-SA-3.0).
 License:        MIT AND CC-BY-SA-3.0
@@ -36,9 +36,11 @@ SteelSeries Rival 3 Wireless (USB 1038:1830): CPI presets, polling rate, power
 settings, wheel lighting, button remapping, named profiles, a host-side motion
 filter (acceleration, deceleration, smoothing) and low-battery notifications.
 The Rival 3 Wireless Gen 2 (USB 1038:1872, no lighting) is also supported, but
-not yet tested on the real mouse.
+not yet tested on the real mouse. The Logitech G305 LIGHTSPEED (046d:4074) is
+supported through its onboard profile: DPI presets, report rate and buttons.
 
-Mousework is an independent project, not made or supported by SteelSeries.
+Mousework is an independent project, not made or supported by SteelSeries or
+Logitech.
 
 %package gnome-shell-extension
 Summary:        GNOME Shell top-bar indicator for Mousework

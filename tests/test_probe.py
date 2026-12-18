@@ -33,7 +33,7 @@ class SafetyTests(unittest.TestCase):
             self.assertLessEqual(len(q.payload), 2, q.name)
 
     def test_no_bootloader_identity_is_probed(self):
-        bootloaders = {m.bootloader_id for m in models.MODELS}
+        bootloaders = {m.bootloader_id for m in models.STEELSERIES_MODELS}
         bootloaders |= {0x1831, 0x1873, 0x1727, 0x172C, 0xB007}
         for identity in probe.IDENTITIES:
             self.assertNotIn(identity.product_id, bootloaders)
@@ -44,7 +44,7 @@ class SafetyTests(unittest.TestCase):
 
     def test_supported_models_match(self):
         supported = {i.product_id for i in probe.IDENTITIES if i.supported}
-        self.assertEqual(supported, {m.product_id for m in models.MODELS})
+        self.assertEqual(supported, {m.product_id for m in models.STEELSERIES_MODELS})
 
     def test_model_specific_exclusions(self):
         # survey E.2: these opcodes are not defined on the other F1 models

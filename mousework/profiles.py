@@ -1,11 +1,12 @@
 """Named configurations stored on the host and applied to the mouse (spec 7.4)."""
 
+import contextlib
 import json
 import os
 import time
 from dataclasses import asdict, dataclass, field
 
-from . import models
+from . import hidpp, models
 from . import protocol as p
 
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
@@ -64,8 +65,9 @@ class Profile:
         wheel = {n: parsed[n] for n in p.WHEEL_NAMES if n in parsed}
         return buttons, wheel
 
-    def validate(self):
-        p.make_cpi_table(self.cpi_presets, self.active_cpi)
+    def validate(self, model=None):
+        """Check the profile; model, when known, sets the CPI limits and buttons."""
+        cpi_table(self, model)
         p.encode_polling(self.polling_hz)
         if not 1 <= self.sleep_minutes <= 20:
             raise ValueError("sleep timer must be 1..20 minutes")
@@ -74,8 +76,26 @@ class Profile:
                 raise ValueError("motion levels must be 0..10")
         if self.motion_style not in ("smooth", "gg"):
             raise ValueError("filter style must be smooth or gg")
-        self.bindings()
+        buttons, _ = self.bindings()
+        if model is not None and model.vendor_id == hidpp.VENDOR_ID:
+            for binding in buttons.values():
+                hidpp.encode_button(binding)
         p.encode_effect_record(self.lighting)
+
+
+def cpi_table(profile, model=None):
+    """The profile's CPI presets as a protocol.CpiTable, within the model's limits."""
+    return p.make_cpi_table(profile.cpi_presets, profile.active_cpi, models.cpi_limits(model))
+
+
+def batch(mouse):
+    """Group writes so a mouse that writes a whole profile at once does it once.
+
+    Looked up on the class so test doubles that answer any attribute through
+    __getattr__ get no batching.
+    """
+    method = getattr(type(mouse), "batch", None)
+    return method(mouse) if method else contextlib.nullcontext()
 
 
 class Store:
@@ -174,8 +194,11 @@ def polling_target(profile, model):
 
     On the Rival 3 Wireless, high efficiency mode is a device setting that
     fixes 125 Hz by itself (spec 3.3). On the Gen 2 the host keeps the switch
-    and writes 125 Hz instead (survey C.1).
+    and writes 125 Hz instead (survey C.1). A mouse without power settings
+    ignores the switch.
     """
+    if not model.power_settings:
+        return profile.polling_hz
     if profile.high_efficiency:
         return 125 if model.host_high_efficiency else None
     return profile.polling_hz
@@ -200,6 +223,8 @@ def set_power_if_needed(mouse, profile, current=None):
     link for several seconds (observed with firmware 1.04).
     """
     model = models.of(mouse)
+    if not model.power_settings:
+        return
     current = current or mouse.power()
     if model.host_high_efficiency:
         if current.idle_sleep_s == profile.sleep_minutes * 60:
@@ -211,7 +236,7 @@ def set_power_if_needed(mouse, profile, current=None):
 
 
 def set_cpi_if_needed(mouse, profile):
-    table = p.make_cpi_table(profile.cpi_presets, profile.active_cpi)
+    table = cpi_table(profile, models.of(mouse))
     try:
         if mouse.cpi_table() == table:
             return
@@ -222,9 +247,16 @@ def set_cpi_if_needed(mouse, profile):
 
 def apply(profile, mouse, progress=lambda message: None, save=True):
     """Write every on-mouse setting of a profile, then save to flash (spec 4)."""
-    profile.validate()
+    profile.validate(models.of(mouse))
+    with batch(mouse):
+        _apply(profile, mouse, progress, save)
+    time.sleep(1.0)  # spec 2.3 settle after a full configuration
+    progress("Done")
+
+
+def _apply(profile, mouse, progress, save):
     buttons, wheel = profile.bindings()
-    current = mouse.power()
+    current = mouse.power() if models.of(mouse).power_settings else None
 
     progress("Power settings")
     set_power_if_needed(mouse, profile, current)
@@ -245,16 +277,17 @@ def apply(profile, mouse, progress=lambda message: None, save=True):
     if save:
         progress("Saving to mouse")
         mouse.save_to_flash()
-    time.sleep(1.0)  # spec 2.3 settle after a full configuration
-    progress("Done")
 
 
 def import_from_device(profile, mouse):
     """Adopt the settings the mouse can report (CPI, polling, power)."""
     model = models.of(mouse)
     table = mouse.cpi_table()
-    power = mouse.power()
     profile.cpi_presets, profile.active_cpi = table.presets, table.active_cpi
+    if not model.power_settings:
+        profile.polling_hz = mouse.polling_hz() or profile.polling_hz
+        return
+    power = mouse.power()
     if not model.host_high_efficiency:  # otherwise a host setting, kept as it is
         profile.high_efficiency = power.high_efficiency
         profile.smart_illumination = power.smart_illumination
@@ -265,7 +298,16 @@ def import_from_device(profile, mouse):
 
 def apply_changes(target, previous, mouse):
     """Write only the settings that differ from the previous profile, without
-    saving to flash, so scripts can switch often without wearing it out."""
+    saving to flash, so scripts can switch often without wearing it out.
+
+    A mouse whose writes persist (models.Model.writes_persist) stores them
+    anyway, once per switch.
+    """
+    with batch(mouse):
+        _apply_changes(target, previous, mouse)
+
+
+def _apply_changes(target, previous, mouse):
     model = models.of(mouse)
     buttons, wheel = target.bindings()
     power_keys = ("high_efficiency", "smart_illumination", "sleep_minutes")
@@ -276,7 +318,7 @@ def apply_changes(target, previous, mouse):
                or target.high_efficiency != previous.high_efficiency):
         set_polling_if_needed(mouse, hz)
     if (target.cpi_presets, target.active_cpi) != (previous.cpi_presets, previous.active_cpi):
-        mouse.set_cpi_table(p.make_cpi_table(target.cpi_presets, target.active_cpi))
+        mouse.set_cpi_table(cpi_table(target, model))
     if "lighting" in target.managed and target.lighting != previous.lighting:
         mouse.set_lighting(target.lighting)
     if "buttons" in target.managed and target.buttons != previous.buttons:
@@ -290,6 +332,11 @@ def reconcile(profile, mouse):
     Unlike apply(), power and CPI are read first and written only if they
     differ, so a mouse that already matches isn't knocked off its link.
     """
+    with batch(mouse):
+        _reconcile(profile, mouse)
+
+
+def _reconcile(profile, mouse):
     set_power_if_needed(mouse, profile)
     hz = polling_target(profile, models.of(mouse))
     if hz:
@@ -300,6 +347,8 @@ def reconcile(profile, mouse):
 
 def resend_volatile(profile, mouse):
     """On-connect re-send of lighting and bindings (spec 7.2)."""
+    if models.of(mouse).writes_persist:
+        return  # kept in the mouse's flash; nothing to re-send
     buttons, wheel = profile.bindings()
     if "lighting" in profile.managed:
         mouse.set_lighting(profile.lighting)
@@ -316,12 +365,13 @@ def switch(store, name, temporary=False):
     """
     from . import device, sync
     target = store.profiles[name]
-    with sync.syncing(name), device.Mouse() as m:
+    with sync.syncing(name), device.open_mouse() as m:
         if temporary:
             apply_changes(target, store.current, m)
         else:
             apply(target, m)
+        persisted = not temporary or models.of(m).writes_persist
     store.active = name
-    if not temporary:
+    if persisted:
         store.mark_saved()
     store.save()

@@ -6,7 +6,7 @@
   <project_license>MIT</project_license>
 
   <name>Mousework</name>
-  <summary>Settings for SteelSeries Rival 3 Wireless mice</summary>
+  <summary>Settings for SteelSeries Rival 3 Wireless and Logitech G305 mice</summary>
   <developer id="io.github.mlkonrad">
     <name>Marlon Konrad</name>
   </developer>
@@ -17,6 +17,10 @@
       the mouse stores itself, plus pointer tuning and battery warnings that
       run on your computer. Support for the Rival 3 Wireless Gen 2 is new and
       not yet tested on the real mouse.
+    </p>
+    <p>
+      It also sets up the Logitech G305 LIGHTSPEED: DPI presets, report rate
+      and buttons, kept in the mouse's onboard profile.
     </p>
     <ul>
       <li>CPI presets and polling rate</li>
@@ -32,7 +36,7 @@
     </p>
     <p>
       Mousework is an independent project. It is not made, endorsed or
-      supported by SteelSeries.
+      supported by SteelSeries or Logitech.
     </p>
   </description>
 
@@ -61,6 +65,8 @@
     <keyword>mouse</keyword>
     <keyword>SteelSeries</keyword>
     <keyword>Rival</keyword>
+    <keyword>Logitech</keyword>
+    <keyword>G305</keyword>
     <keyword>DPI</keyword>
     <keyword>CPI</keyword>
   </keywords>

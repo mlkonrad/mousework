@@ -53,7 +53,9 @@ def find_mouse():
         except OSError:
             continue
         caps = dev.capabilities()
-        if (dev.info.vendor == p.VENDOR_ID and dev.info.product in models.BY_PRODUCT_ID
+        # A Logitech mouse behind its receiver has its own input device with
+        # the mouse's wireless id (models.LOGITECH_G305), not the receiver's.
+        if ((dev.info.vendor, dev.info.product) in models.BY_USB_ID
                 and e.REL_X in caps.get(e.EV_REL, [])):
             return dev
         dev.close()
@@ -156,13 +158,13 @@ class Service:
         while self.running:
             if self._listener is None or not self._listener.alive:
                 try:
-                    self._listener = device.EventListener(self.on_event).start()
+                    self._listener = device.listen(self.on_event)
                 except device.DeviceError:
                     self._listener = None
             if time.monotonic() >= next_poll:
                 next_poll = time.monotonic() + BATTERY_POLL_S
                 try:
-                    with device.Mouse() as m:
+                    with device.open_mouse() as m:
                         self._settle_s = m.model.battery_settle_s
                         if m.linked():  # don't query a sleeping or Bluetooth mouse
                             self.battery_level(m.battery().level)

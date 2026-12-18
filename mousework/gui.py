@@ -15,8 +15,8 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 from . import device, sync  # noqa: E402
 from . import protocol as p  # noqa: E402
 from .top_bar import TopBar  # noqa: E402
-from .profiles import (Profile, Store, apply, import_from_device, polling_target,
-                       power_settings, reconcile, resend_volatile,
+from .profiles import (Profile, Store, apply, batch, cpi_table, import_from_device,
+                       polling_target, power_settings, reconcile, resend_volatile,
                        set_polling_if_needed)  # noqa: E402
 
 APP_ID = "io.github.mlkonrad.Mousework"
@@ -32,6 +32,14 @@ ACTIONS = [
     ("media:volume-up", "Volume up"), ("media:volume-down", "Volume down"),
     ("key:", "Keyboard shortcut…"),
 ]
+WHEEL_ACTIONS = ("wheel-up", "wheel-down")
+
+
+def actions_for(model):
+    """The actions a button can take: scrolling only where the wheel is remappable."""
+    if model is None or model.wheel_buttons:
+        return ACTIONS
+    return [a for a in ACTIONS if a[0] not in WHEEL_ACTIONS]
 BUTTON_LABELS = {
     "left": "Left button", "right": "Right button", "middle": "Middle button",
     "back": "Side button (back)", "forward": "Side button (forward)", "cpi": "CPI button",
@@ -161,6 +169,7 @@ class Window(Adw.ApplicationWindow):
         self.worker = Worker()
         self.mouse = None
         self.model = None  # models.Model once a receiver or Bluetooth mouse is seen
+        self.actions = ACTIONS  # actions_for(self.model)
         self.linked = False
         self.bluetooth = False
         self._reconciled = False  # restored the active profile after a reconnect
@@ -316,7 +325,7 @@ class Window(Adw.ApplicationWindow):
     def _build_buttons(self):
         group = Adw.PreferencesGroup(title="Buttons")
         self.button_rows = {}
-        model = string_list(label for _, label in ACTIONS)
+        model = string_list(label for _, label in self.actions)
         for name in p.BUTTON_NAMES + p.WHEEL_NAMES:
             row = Adw.ComboRow(title=BUTTON_LABELS[name], model=model)
             row.connect("notify::selected", self._on_button, name)
@@ -447,7 +456,9 @@ class Window(Adw.ApplicationWindow):
             self.cpi_active.set_selected(presets.index(pr.active_cpi))
         self.polling.set_selected(POLLING.index(pr.polling_hz))
         self.hem.set_active(pr.high_efficiency)
-        self.polling.set_sensitive(not pr.high_efficiency)
+        # Only a mouse with power settings fixes 125 Hz in high efficiency mode.
+        power = self.model is None or self.model.power_settings
+        self.polling.set_sensitive(not (pr.high_efficiency and power))
         self.smart.set_active(pr.smart_illumination)
         self.sleep.set_value(pr.sleep_minutes)
 
@@ -469,7 +480,7 @@ class Window(Adw.ApplicationWindow):
         self._loading = False
 
     def _show_action(self, row, action):
-        values = [v for v, _ in ACTIONS]
+        values = [v for v, _ in self.actions]
         if action.startswith("key:"):
             row.set_selected(values.index("key:"))
             row.set_subtitle(describe_action(action))
@@ -628,7 +639,7 @@ class Window(Adw.ApplicationWindow):
     def _on_button(self, row, _pspec, name):
         if self._loading:
             return
-        value = ACTIONS[row.get_selected()][0]
+        value = self.actions[row.get_selected()][0]
         if value == "key:":
             def done(action):
                 self.profile.buttons[name] = action
@@ -656,8 +667,12 @@ class Window(Adw.ApplicationWindow):
 
         def write():
             m = self.mouse
-            profile.validate()
-            if "power" in dirty:
+            profile.validate(m.model)
+            with batch(m):
+                write_settings(m)
+
+        def write_settings(m):
+            if "power" in dirty and m.model.power_settings:
                 current = m.power()
                 if m.model.host_high_efficiency and current.idle_sleep_s == \
                         profile.sleep_minutes * 60:
@@ -668,7 +683,7 @@ class Window(Adw.ApplicationWindow):
             if "polling" in dirty and hz:
                 set_polling_if_needed(m, hz)
             if "cpi" in dirty:
-                m.set_cpi_table(p.make_cpi_table(profile.cpi_presets, profile.active_cpi))
+                m.set_cpi_table(cpi_table(profile, m.model))
             if "lighting" in dirty:
                 m.set_lighting(profile.lighting)
             if "buttons" in dirty:
@@ -771,7 +786,7 @@ class Window(Adw.ApplicationWindow):
     def _read_state(self, on_connect=False):
         if self.mouse is None:
             try:
-                self.mouse = device.Mouse()
+                self.mouse = device.open_mouse()
             except device.NotFound:
                 model = device.bluetooth_model()
                 if model:
@@ -827,6 +842,25 @@ class Window(Adw.ApplicationWindow):
         self.model = model
         self.lighting_group.set_visible(model.lighting)
         self.smart.set_visible(model.smart_illumination)
+        self.hem.set_visible(model.power_settings)
+        self.sleep.set_visible(model.power_settings)
+        self.polling.set_subtitle("" if model.power_settings
+                                  else "125 Hz gives the longest battery life")
+        self.pair_button.set_visible(model.pairing)
+        for name in p.WHEEL_NAMES:
+            self.button_rows[name].set_visible(model.wheel_buttons)
+        self._loading = True
+        for row in self.cpi_rows:
+            value = row.get_value()
+            row.set_range(model.cpi_min, model.cpi_max)
+            row.get_adjustment().set_step_increment(model.cpi_step)
+            row.set_value(value)
+        self.actions = actions_for(model)
+        labels = string_list(label for _, label in self.actions)
+        for row in self.button_rows.values():
+            row.set_model(labels)
+        self._loading = False
+        self._load_profile()
         self.hem.set_subtitle("Longer battery life; polling fixed at 125 Hz"
                               if not model.host_high_efficiency else
                               "Fixes polling at 125 Hz for longer battery life")
@@ -872,7 +906,7 @@ class Window(Adw.ApplicationWindow):
             self._adopt_cpi(state["cpi"])
         if self._listener is None:
             try:
-                self._listener = device.EventListener(self._on_event).start()
+                self._listener = device.listen(self._on_event)
             except device.DeviceError:
                 pass
         if self.linked and not was_linked and self._dirty:

@@ -7,6 +7,10 @@
 Settings for the **SteelSeries Rival 3 Wireless** (USB `1038:1830`) on Linux:
 a GTK 4 / libadwaita app, a command-line tool and a small background service.
 
+The **Logitech G305 LIGHTSPEED** is supported too, with any Logitech
+LIGHTSPEED receiver: DPI presets, report rate, button remapping, battery and
+the motion filter. See [Logitech G305](#logitech-g305).
+
 The **Rival 3 Wireless Gen 2** (USB `1038:1872`) is supported too, but that
 support is **untested**: it was written from the specification alone, without
 the mouse at hand. If you have one, please report how it works, together with
@@ -18,8 +22,9 @@ the output of `mousework status`. See [Rival 3 Wireless Gen 2](#rival-3-wireless
 </p>
 
 Mousework is an independent project. It is not made, endorsed or supported by
-SteelSeries. SteelSeries, Rival and SteelSeries GG are trademarks of their
-owners and are used here only to say which hardware Mousework works with.
+SteelSeries or Logitech. SteelSeries, Rival, SteelSeries GG, Logitech, G305 and
+LIGHTSPEED are trademarks of their owners and are used here only to say which
+hardware Mousework works with.
 
 ## Clean-room provenance
 
@@ -30,6 +35,12 @@ decompiled code or reverse-engineering notes. Section references such as
 `spec 3.1` in the code point into that specification, and `survey C.1` into a
 later survey of other SteelSeries models made the same way. Neither is part of
 this repository.
+
+The Logitech support (`hidpp.py`, `logitech.py`) doesn't come from that
+specification. It was written from the HID++ 2.0 feature descriptions Logitech
+has published and checked against what a real G305 reports: its feature
+table, its read-only factory profile and the notifications it sends. It uses
+no code from Solaar or libratbag.
 
 ## Features
 
@@ -104,6 +115,41 @@ differences, as far as Mousework is concerned:
 
 None of this has been tried on the real mouse yet. If you have one, please
 [report how it works](#other-steelseries-mice).
+
+## Logitech G305
+
+The G305 (wireless id `046d:4074`) is found behind whichever Logitech receiver
+it is paired with. If a SteelSeries receiver is plugged in as well, Mousework
+uses the SteelSeries mouse.
+
+Mousework keeps its settings in the mouse's **onboard profile**, so they stay
+on the mouse after a power-off and work without Mousework running, also on
+other computers. The first change copies the read-only factory profile into
+the mouse's writable profile and changes it there; after that, a write happens
+only when a setting actually differs. If that profile is ever damaged, the
+mouse goes back to its factory settings by itself.
+
+| Setting | On the G305 |
+|---|---|
+| DPI presets | 1–5, 200–12000 in steps of 50; the DPI button cycles them, and the app follows each press |
+| Report rate | 125, 250, 500 or 1000 Hz. 125 Hz is Logitech's battery-saving "endurance" setting |
+| Buttons | Left, right, middle, both side buttons and the DPI button: clicks, DPI cycle, keyboard shortcuts, media keys |
+| Battery | Level in percent and low-battery notifications. The G305 runs on one AA cell, so it is never "charging" |
+| Motion filter | Acceleration, deceleration and smoothing, as for the Rival |
+
+What the G305 doesn't have, the app hides: lighting, high efficiency mode,
+smart illumination and the sleep timer (the mouse manages its own power). The
+scroll wheel can't be remapped, and a button can't be made to scroll.
+
+Not supported: pairing (use [Solaar](https://github.com/pwr-Solaar/Solaar)),
+the G305's second "DPI shift" table, macros and firmware updates.
+
+Because every change lands in the mouse's flash, `mousework profile use NAME
+--temporary` also saves the profile on the G305.
+
+Solaar and Piper can also change the G305's settings. Running one of them
+next to Mousework works, but they don't know about each other's profiles:
+whichever writes last wins.
 
 ## Other SteelSeries mice
 
@@ -195,7 +241,9 @@ To remove it: `./uninstall.sh` (add `--purge` to delete your profiles too).
 
 The udev rule (`70-mousework.rules`) gives the logged-in user access to:
 
-- the receiver's hidraw interfaces, to read and change the mouse's settings;
+- the receiver's hidraw interfaces, to read and change the mouse's settings
+  (for the G305: the mouse's own hidraw node behind the receiver, and the
+  LIGHTSPEED receiver's node for its firmware version);
 - the mouse's input device (not its keyboard interface), so the motion filter
   can read movement;
 - `/dev/uinput`, so the motion filter can create its virtual mouse. Any program
@@ -218,7 +266,7 @@ mousework profile new Gaming && mousework profile use Gaming
 mousework profile next                         # or previous; handy for a keyboard shortcut
 mousework profile use Gaming --temporary       # for scripts: only differences, no flash save
 mousework profile current
-mousework events                               # watch CPI button, link and battery events
+mousework events                               # watch CPI/DPI button, link and battery events
 mousework probe                                # identify a SteelSeries mouse (read-only)
 mousework battery-warnings off                 # or on
 ```

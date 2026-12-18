@@ -129,13 +129,19 @@ class CpiTable:
         return self.presets[self.active - 1]
 
 
-def make_cpi_table(presets, active_cpi):
-    """Normalise presets the way GG does: distinct, sorted ascending (spec 3.1)."""
+def make_cpi_table(presets, active_cpi, limits=(CPI_MIN, CPI_MAX, CPI_STEP)):
+    """Normalise presets the way GG does: distinct, sorted ascending (spec 3.1).
+
+    limits is (minimum, maximum, step); other mice than the Rival 3 Wireless
+    pass their own (models.cpi_limits).
+    """
     values = sorted(set(presets))
     if not 1 <= len(values) <= CPI_MAX_PRESETS:
         raise ValueError(f"need 1..{CPI_MAX_PRESETS} distinct CPI presets")
+    low, high, step = limits
     for value in values:
-        cpi_to_code(value)
+        if value % step or not low <= value <= high:
+            raise ValueError(f"CPI must be {low}..{high} in steps of {step}")
     if active_cpi not in values:
         raise ValueError("active CPI must be one of the presets")
     return CpiTable(values, values.index(active_cpi) + 1)

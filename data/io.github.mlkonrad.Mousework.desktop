@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=Mousework
-Comment=Settings for SteelSeries Rival 3 Wireless mice (unofficial)
+Comment=Settings for SteelSeries Rival 3 Wireless and Logitech G305 mice (unofficial)
 Exec=mousework-gtk
 Icon=io.github.mlkonrad.Mousework
 Terminal=false
